@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Talking Rabbit — AI Business Intelligence</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js" crossorigin></script>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js" crossorigin></script>
+<div id="loaderr" style="position:fixed;top:0;left:0;right:0;background:#3a1414;color:#fff;font-family:monospace;font-size:13px;padding:10px;display:none;z-index:9999;"></div>
+<script>
+window.addEventListener('error', function(e){
+  var el = document.getElementById('loaderr');
+  el.style.display = 'block';
+  el.textContent = 'Error: ' + (e.message || e) + ' (' + (e.filename||'') + ':' + (e.lineno||'') + ')';
+});
+</script>
+<style>
+  :root{
+    --bg:#0b0f14;
+    --panel:#11161d;
+    --panel2:#161d26;
+    --line:#232b36;
+    --text:#e7edf3;
+    --sub:#8b9bab;
+    --accent:#5ee6c4;
+    --accent2:#7aa2ff;
+    --warn:#ff8a65;
+    --good:#5ee6c4;
+    --mono: 'JetBrains Mono','Courier New',monospace;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:'Inter',-apple-system,Segoe UI,Roboto,sans-serif;
+  }
+  .app{ display:flex; flex-direction:column; min-height:100vh; }
+  header.top{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:18px 32px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#0d1218,#0b0f14);
+  }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .brand .mark{
+    width:34px;height:34px;border-radius:9px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    display:flex;align-items:center;justify-content:center;
+    font-weight:800;color:#06110f;font-size:16px;
+  }
+  .brand h1{ font-size:18px; margin:0; letter-spacing:0.3px; }
+  .brand .tag{ font-size:11px; color:var(--sub); font-family:var(--mono); letter-spacing:1px; text-transform:uppercase;}
+  .top-right{ display:flex; gap:10px; align-items:center; font-size:12px; color:var(--sub); font-family:var(--mono);}
+  .pill{ padding:5px 12px; border:1px solid var(--line); border-radius:20px; }
+  .pill.live{ color:var(--accent); border-color:rgba(94,230,196,0.3); background:rgba(94,230,196,0.06);}
+
+  .layout{ display:flex; flex:1; min-height:0; }
+  .main{ flex:1; padding:24px 32px; overflow-y:auto; }
+  .sidebar{ width:380px; border-left:1px solid var(--line); display:flex; flex-direction:column; background:var(--panel); }
+
+  .upload-zone{
+    border:1.5px dashed var(--line); border-radius:14px; padding:36px;
+    text-align:center; cursor:pointer; transition:0.15s; background:var(--panel);
+    margin-bottom:24px;
+  }
+  .upload-zone:hover{ border-color:var(--accent); background:var(--panel2); }
+  .upload-zone h3{ margin:0 0 6px; font-size:16px; }
+  .upload-zone p{ margin:0; color:var(--sub); font-size:13px; }
+  .upload-zone input{ display:none; }
+
+  .section-title{
+    font-family:var(--mono); font-size:11px; letter-spacing:2px; text-transform:uppercase;
+    color:var(--sub); margin:28px 0 14px; display:flex; align-items:center; gap:10px;
+  }
+  .section-title::after{ content:""; flex:1; height:1px; background:var(--line); }
+
+  .kpi-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; }
+  .kpi{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  .kpi .label{ font-size:11px; color:var(--sub); font-family:var(--mono); text-transform:uppercase; letter-spacing:1px; }
+  .kpi .value{ font-size:26px; font-weight:700; margin:8px 0 4px; }
+  .kpi .delta{ font-size:12px; font-family:var(--mono); }
+  .delta.up{ color:var(--good); }
+  .delta.down{ color:var(--warn); }
+
+  .grid2{ display:grid; grid-template-columns:1.6fr 1fr; gap:16px; margin-top:14px; }
+  .grid2.full{ grid-template-columns:1fr; }
+  .card{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  .card h4{ margin:0 0 14px; font-size:13px; font-family:var(--mono); text-transform:uppercase; letter-spacing:1px; color:var(--sub); }
+
+  .anomaly-row{ display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .anomaly-row:last-child{ border-bottom:none; }
+  .badge{ font-family:var(--mono); font-size:10px; padding:3px 8px; border-radius:6px; text-transform:uppercase; }
+  .badge.spike{ background:rgba(255,138,101,0.15); color:var(--warn); }
+  .badge.dip{ background:rgba(122,162,255,0.15); color:var(--accent2); }
+
+  table.dt{ width:100%; border-collapse:collapse; font-size:12px; }
+  table.dt th, table.dt td{ padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  table.dt th{ color:var(--sub); font-family:var(--mono); font-size:10px; text-transform:uppercase; letter-spacing:1px; }
+  .table-wrap{ overflow-x:auto; max-height:260px; overflow-y:auto; }
+
+  .rec-list{ display:flex; flex-direction:column; gap:10px; }
+  .rec{ display:flex; gap:10px; padding:12px; background:var(--panel2); border-radius:10px; border:1px solid var(--line); font-size:13px; line-height:1.5; }
+  .rec .icon{ font-size:16px; }
+
+  /* Sidebar chat */
+  .chat-header{ padding:18px 20px; border-bottom:1px solid var(--line); }
+  .chat-header h3{ margin:0; font-size:14px; }
+  .chat-header p{ margin:4px 0 0; font-size:12px; color:var(--sub); }
+  .chat-body{ flex:1; overflow-y:auto; padding:16px 20px; display:flex; flex-direction:column; gap:12px; }
+  .msg{ font-size:13px; line-height:1.5; padding:12px 14px; border-radius:12px; max-width:92%; }
+  .msg.bot{ background:var(--panel2); border:1px solid var(--line); align-self:flex-start; border-bottom-left-radius:3px;}
+  .msg.user{ background:rgba(122,162,255,0.12); border:1px solid rgba(122,162,255,0.25); align-self:flex-end; border-bottom-right-radius:3px; }
+  .msg .who{ font-family:var(--mono); font-size:10px; color:var(--sub); text-transform:uppercase; letter-spacing:1px; margin-bottom:5px;}
+  .chat-input{ padding:14px 16px; border-top:1px solid var(--line); display:flex; gap:8px; }
+  .chat-input input{ flex:1; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:11px 12px; color:var(--text); font-size:13px; outline:none; }
+  .chat-input input:focus{ border-color:var(--accent); }
+  .chat-input button{ background:var(--accent); border:none; border-radius:10px; padding:0 14px; cursor:pointer; font-weight:700; color:#06110f; }
+  .chat-input button.mic{ background:var(--panel2); color:var(--text); border:1px solid var(--line); }
+  .chat-input button.mic.on{ background:var(--warn); color:#1a0a06; }
+  .suggested{ display:flex; flex-wrap:wrap; gap:6px; padding:0 20px 14px; }
+  .chip{ font-size:11px; padding:6px 10px; border:1px solid var(--line); border-radius:20px; cursor:pointer; color:var(--sub); font-family:var(--mono); }
+  .chip:hover{ color:var(--accent); border-color:var(--accent); }
+
+  .empty-state{ text-align:center; color:var(--sub); padding:80px 20px; font-size:14px; }
+  .empty-state .big{ font-size:48px; margin-bottom:10px; }
+
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:4px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState, useRef, useEffect, useMemo} = React;
+
+const COLORS = ['#5ee6c4','#7aa2ff','#ffb86b','#ff8a65','#c792ea','#82e0aa'];
+
+// ---------- Lightweight SVG chart components (no external chart lib) ----------
+const CW = 600, CH = 220, PAD = 36;
+
+function scaleLinear(domain, range){
+  const [d0,d1] = domain, [r0,r1] = range;
+  return v => d1===d0 ? r0 : r0 + (v-d0)/(d1-d0)*(r1-r0);
+}
+
+function LineChartSVG({points, lines, anomalies}){
+  // points: array of {idx, ...keys}, lines: [{key,color,dash}]
+  if(!points || points.length===0) return <div style={{color:'var(--sub)',fontSize:13}}>No data to chart.</div>;
+  const allVals = [];
+  points.forEach(p=> lines.forEach(l=>{ if(p[l.key]!=null) allVals.push(p[l.key]); }));
+  const yMin = Math.min(0, ...allVals);
+  const yMax = Math.max(...allVals, 1);
+  const xScale = scaleLinear([0, points.length-1], [PAD, CW-PAD]);
+  const yScale = scaleLinear([yMin, yMax], [CH-PAD, PAD]);
+  const labelStep = Math.max(1, Math.floor(points.length/6));
+
+  return (
+    <svg viewBox={`0 0 ${CW} ${CH}`} style={{width:'100%',height:240}}>
+      {[0,0.25,0.5,0.75,1].map((t,i)=>{
+        const y = PAD + t*(CH-2*PAD);
+        return <line key={i} x1={PAD} x2={CW-PAD} y1={y} y2={y} stroke="#1d2530" strokeDasharray="3 3" />;
+      })}
+      {lines.map((l,li)=>{
+        let d = ''; let started=false;
+        points.forEach((p,i)=>{
+          const v = p[l.key];
+          if(v==null){ started=false; return; }
+          const x = xScale(i), y = yScale(v);
+          d += (started ? 'L':'M') + x + ' ' + y + ' ';
+          started = true;
+        });
+        return <path key={li} d={d.trim()} fill="none" stroke={l.color} strokeWidth="2.5" strokeDasharray={l.dash||'0'} />;
+      })}
+      {anomalies && anomalies.map((a,i)=>{
+        const idx = points.findIndex(p=>p.idx===a.idx);
+        if(idx<0) return null;
+        const x = xScale(idx), y = yScale(a.value);
+        return <circle key={i} cx={x} cy={y} r="5" fill={a.type==='spike'?'#ff8a65':'#7aa2ff'} />;
+      })}
+      {points.map((p,i)=> i%labelStep===0 ? (
+        <text key={i} x={xScale(i)} y={CH-10} fill="#8b9bab" fontSize="9" textAnchor="middle" fontFamily="monospace">
+          {String(p.idx).length>8 ? String(p.idx).slice(5) : p.idx}
+        </text>
+      ) : null)}
+      <text x={6} y={PAD+4} fill="#8b9bab" fontSize="9" fontFamily="monospace">{yMax.toFixed(0)}</text>
+      <text x={6} y={CH-PAD} fill="#8b9bab" fontSize="9" fontFamily="monospace">{yMin.toFixed(0)}</text>
+    </svg>
+  );
+}
+
+function PieChartSVG({data}){
+  if(!data || data.length===0) return <div style={{color:'var(--sub)',fontSize:13}}>No category data.</div>;
+  const total = data.reduce((a,b)=>a+b.value,0);
+  let angle = -90;
+  const cx=110, cy=110, r=85;
+  const slices = data.map((d,i)=>{
+    const frac = d.value/total;
+    const start = angle;
+    const sweep = frac*360;
+    angle += sweep;
+    const x1 = cx + r*Math.cos(start*Math.PI/180);
+    const y1 = cy + r*Math.sin(start*Math.PI/180);
+    const x2 = cx + r*Math.cos((start+sweep)*Math.PI/180);
+    const y2 = cy + r*Math.sin((start+sweep)*Math.PI/180);
+    const large = sweep>180?1:0;
+    const path = `M${cx},${cy} L${x1},${y1} A${r},${r} 0 ${large} 1 ${x2},${y2} Z`;
+    return <path key={i} d={path} fill={COLORS[i%COLORS.length]} stroke="#0b0f14" strokeWidth="1.5" />;
+  });
+  return (
+    <div style={{display:'flex',gap:20,alignItems:'center',flexWrap:'wrap'}}>
+      <svg viewBox="0 0 220 220" style={{width:200,height:200,flexShrink:0}}>{slices}</svg>
+      <div style={{display:'flex',flexDirection:'column',gap:6,fontSize:12}}>
+        {data.map((d,i)=>(
+          <div key={i} style={{display:'flex',alignItems:'center',gap:8}}>
+            <span style={{width:10,height:10,borderRadius:2,background:COLORS[i%COLORS.length],display:'inline-block'}}></span>
+            <span>{d.name}: {((d.value/total)*100).toFixed(1)}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Helpers ----------
+function isNumericCol(rows, key){
+  let n=0,total=0;
+  for(const r of rows){ const v=r[key]; if(v===undefined||v==='') continue; total++; if(!isNaN(parseFloat(v)) && isFinite(v)) n++; }
+  return total>0 && n/total > 0.8;
+}
+function isDateCol(rows, key){
+  let n=0,total=0;
+  for(const r of rows){ const v=r[key]; if(v===undefined||v==='') continue; total++; if(!isNaN(Date.parse(v))) n++; }
+  return total>0 && n/total > 0.8;
+}
+function mean(arr){ return arr.reduce((a,b)=>a+b,0)/arr.length; }
+function std(arr){ const m=mean(arr); return Math.sqrt(mean(arr.map(x=>(x-m)**2))); }
+
+function analyzeData(rows, columns){
+  const numericCols = columns.filter(c=>isNumericCol(rows,c));
+  const dateCols = columns.filter(c=>isDateCol(rows,c));
+  const catCols = columns.filter(c=> !numericCols.includes(c) && !dateCols.includes(c));
+
+  const dateCol = dateCols[0] || null;
+  // sort by date if available
+  let sorted = [...rows];
+  if(dateCol){
+    sorted.sort((a,b)=> new Date(a[dateCol]) - new Date(b[dateCol]));
+  }
+
+  const primaryMetric = numericCols[0] || null;
+  const series = primaryMetric ? sorted.map(r=>parseFloat(r[primaryMetric])).filter(v=>!isNaN(v)) : [];
+
+  // KPIs
+  const kpis = numericCols.slice(0,4).map(col=>{
+    const vals = rows.map(r=>parseFloat(r[col])).filter(v=>!isNaN(v));
+    const total = vals.reduce((a,b)=>a+b,0);
+    const avg = vals.length? total/vals.length:0;
+    // delta: compare last 20% vs first 20% if enough data
+    let delta = 0;
+    if(vals.length>=10){
+      const chunk = Math.max(1, Math.floor(vals.length*0.2));
+      const first = mean(vals.slice(0,chunk));
+      const last = mean(vals.slice(-chunk));
+      delta = first!==0 ? ((last-first)/Math.abs(first))*100 : 0;
+    }
+    return {col, total, avg, delta, count:vals.length};
+  });
+
+  // Trend line data (for primaryMetric)
+  let trendData = [];
+  if(primaryMetric){
+    trendData = sorted.map((r,i)=>({
+      idx: dateCol ? r[dateCol] : 'Row '+(i+1),
+      value: parseFloat(r[primaryMetric]) || 0
+    }));
+  }
+
+  // Anomaly detection (z-score > 2)
+  let anomalies = [];
+  if(series.length>3){
+    const m = mean(series), s = std(series);
+    sorted.forEach((r,i)=>{
+      const v = parseFloat(r[primaryMetric]);
+      if(isNaN(v)) return;
+      const z = s>0 ? (v-m)/s : 0;
+      if(Math.abs(z) > 1.8){
+        anomalies.push({
+          idx: dateCol? r[dateCol] : 'Row '+(i+1),
+          value: v, z: z.toFixed(2),
+          type: z>0 ? 'spike':'dip'
+        });
+      }
+    });
+  }
+  anomalies = anomalies.slice(0,6);
+
+  // Forecast: simple linear regression on series, project next 20%
+  let forecastData = [];
+  if(series.length>3 && primaryMetric){
+    const n = series.length;
+    const xs = series.map((_,i)=>i);
+    const xMean = mean(xs), yMean = mean(series);
+    let num=0,den=0;
+    for(let i=0;i<n;i++){ num += (xs[i]-xMean)*(series[i]-yMean); den += (xs[i]-xMean)**2; }
+    const slope = den!==0 ? num/den : 0;
+    const intercept = yMean - slope*xMean;
+    const futurePoints = Math.max(3, Math.round(n*0.25));
+    // historical
+    forecastData = trendData.map(d=>({idx:d.idx, actual:d.value, forecast:null}));
+    for(let i=0;i<futurePoints;i++){
+      const xi = n+i;
+      const yi = slope*xi + intercept;
+      forecastData.push({idx:`+${i+1}`, actual:null, forecast: Math.max(0,yi)});
+    }
+    // bridge point so line connects
+    if(forecastData.length>futurePoints){
+      forecastData[n-1].forecast = forecastData[n-1].actual;
+    }
+  }
+
+  // Category breakdown (first categorical col + first numeric col)
+  let catBreakdown = [];
+  if(catCols.length && primaryMetric){
+    const catCol = catCols[0];
+    const map = {};
+    rows.forEach(r=>{
+      const k = r[catCol] || 'Unknown';
+      const v = parseFloat(r[primaryMetric]) || 0;
+      map[k] = (map[k]||0) + v;
+    });
+    catBreakdown = Object.entries(map).map(([name,value])=>({name,value}))
+      .sort((a,b)=>b.value-a.value).slice(0,8);
+  }
+
+  // Recommendations (rule-based)
+  const recs = [];
+  if(kpis[0]){
+    if(kpis[0].delta > 5) recs.push({icon:'📈', text:`${kpis[0].col} is trending up ${kpis[0].delta.toFixed(1)}% — consider increasing inventory/resources allocated to top-performing segments to capitalize on momentum.`});
+    else if(kpis[0].delta < -5) recs.push({icon:'⚠️', text:`${kpis[0].col} dropped ${Math.abs(kpis[0].delta).toFixed(1)}% over the period — investigate root causes (seasonality, churn, pricing) before the trend compounds.`});
+    else recs.push({icon:'📊', text:`${kpis[0].col} is relatively stable. Focus on incremental optimization rather than reactive changes.`});
+  }
+  if(anomalies.length){
+    recs.push({icon:'🔎', text:`Detected ${anomalies.length} anomal${anomalies.length>1?'ies':'y'} in ${primaryMetric}. Review these data points — they could indicate data entry errors, one-off events, or emerging opportunities/risks.`});
+  }
+  if(catBreakdown.length){
+    const top = catBreakdown[0];
+    const totalCat = catBreakdown.reduce((a,b)=>a+b.value,0);
+    const share = ((top.value/totalCat)*100).toFixed(1);
+    recs.push({icon:'🎯', text:`"${top.name}" contributes ${share}% of total ${primaryMetric} — consider whether this concentration is a strength to double down on or a risk to diversify away from.`});
+  }
+  if(forecastData.length){
+    recs.push({icon:'🔮', text:`Based on current trend, ${primaryMetric} is projected to ${kpis[0]&&kpis[0].delta>=0?'continue rising':'continue declining'} over the next periods. Plan capacity/budget accordingly.`});
+  }
+
+  return {numericCols, dateCols, catCols, dateCol, primaryMetric, kpis, trendData, anomalies, forecastData, catBreakdown, recs};
+}
+
+// ---------- Chat logic ----------
+function buildAnswer(question, data, columns, rows){
+  const q = question.toLowerCase();
+  const {primaryMetric, kpis, anomalies, catBreakdown, dateCol, recs} = data;
+
+  if(q.includes('anomal') || q.includes('outlier') || q.includes('unusual')){
+    if(anomalies.length===0) return `I didn't detect any significant anomalies in ${primaryMetric}. The data looks consistent across the dataset.`;
+    const list = anomalies.map(a=>`• ${a.idx}: ${a.value} (${a.type}, z=${a.z})`).join('\n');
+    return `I found ${anomalies.length} anomal${anomalies.length>1?'ies':'y'} in ${primaryMetric}:\n${list}\n\nThese points deviate significantly (>1.8σ) from the average and are worth a closer look.`;
+  }
+  if(q.includes('forecast') || q.includes('predict') || q.includes('next') || q.includes('future')){
+    const k = kpis[0];
+    if(!k) return "I need at least one numeric column to generate a forecast.";
+    const direction = k.delta>=0?'an upward':'a downward';
+    return `Based on the linear trend in ${primaryMetric}, I'm projecting ${direction} trajectory continuing over the next few periods, consistent with the ${k.delta.toFixed(1)}% change observed recently. Check the Forecast chart for the projected curve.`;
+  }
+  if(q.includes('recommend') || q.includes('suggest') || q.includes('should i')){
+    if(!recs.length) return "Upload more structured data (with numeric and date/category columns) so I can generate tailored recommendations.";
+    return "Here are my top recommendations:\n" + recs.map((r,i)=>`${i+1}. ${r.text}`).join('\n');
+  }
+  if(q.includes('trend') || q.includes('growing') || q.includes('declining') || q.includes('increas') || q.includes('decreas')){
+    const k = kpis[0];
+    if(!k) return "I don't see a numeric column to analyze trends on.";
+    const dir = k.delta>0?'increased':'decreased';
+    return `${k.col} has ${dir} by ${Math.abs(k.delta).toFixed(1)}% comparing the early portion vs. the latest portion of your data (total: ${k.total.toLocaleString(undefined,{maximumFractionDigits:2})}, average: ${k.avg.toFixed(2)}).`;
+  }
+  if(q.includes('top') || q.includes('best') || q.includes('highest')){
+    if(catBreakdown.length){
+      const top3 = catBreakdown.slice(0,3).map((c,i)=>`${i+1}. ${c.name} — ${c.value.toLocaleString(undefined,{maximumFractionDigits:2})}`).join('\n');
+      return `Top performers by ${primaryMetric}:\n${top3}`;
+    }
+    return "I'd need a categorical column alongside a numeric metric to rank top performers.";
+  }
+  if(q.includes('total') || q.includes('sum')){
+    const k = kpis.find(k=>q.includes(k.col.toLowerCase())) || kpis[0];
+    if(!k) return "No numeric columns found to total.";
+    return `Total ${k.col} across ${rows.length} rows is ${k.total.toLocaleString(undefined,{maximumFractionDigits:2})} (average ${k.avg.toFixed(2)} per row).`;
+  }
+  if(q.includes('average') || q.includes('mean')){
+    const k = kpis.find(k=>q.includes(k.col.toLowerCase())) || kpis[0];
+    if(!k) return "No numeric columns found.";
+    return `The average ${k.col} is ${k.avg.toFixed(2)} across ${rows.length} rows.`;
+  }
+  if(q.includes('how many') || q.includes('rows') || q.includes('records')){
+    return `The dataset has ${rows.length} rows and ${columns.length} columns: ${columns.join(', ')}.`;
+  }
+  if(q.includes('column') || q.includes('field') || q.includes('what') && q.includes('data')){
+    return `Your dataset contains these columns: ${columns.join(', ')}. Numeric metrics: ${data.numericCols.join(', ')||'none'}. Date columns: ${data.dateCols.join(', ')||'none'}. Category columns: ${data.catCols.join(', ')||'none'}.`;
+  }
+  // default summary
+  return `Based on your dataset (${rows.length} rows), the key metric "${primaryMetric}" has ${kpis[0] ? (kpis[0].delta>=0?'grown':'declined')+' by '+Math.abs(kpis[0].delta).toFixed(1)+'%' : 'no detectable trend'}. Ask me about trends, anomalies, top performers, totals, or forecasts for more specific insights.`;
+}
+
+// ---------- Main App ----------
+function App(){
+  const [rows, setRows] = useState(null);
+  const [columns, setColumns] = useState([]);
+  const [fileName, setFileName] = useState('');
+  const [messages, setMessages] = useState([
+    {who:'bot', text:"Hi! I'm Rabbit 🐰 — your AI business analyst. Upload a CSV/Excel file and I'll build you a live dashboard, then you can ask me anything about your data."}
+  ]);
+  const [input, setInput] = useState('');
+  const [listening, setListening] = useState(false);
+  const chatRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  const data = useMemo(()=> rows ? analyzeData(rows, columns) : null, [rows, columns]);
+
+  useEffect(()=>{ if(chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight; }, [messages]);
+
+  function handleFile(file){
+    setFileName(file.name);
+    const ext = file.name.split('.').pop().toLowerCase();
+    if(ext === 'xlsx' || ext === 'xls'){
+      alert("This version supports CSV files. Please save your Excel file as .csv (File > Save As > CSV) and upload that.");
+      return;
+    }
+    Papa.parse(file, {
+      header:true,
+      dynamicTyping:false,
+      skipEmptyLines:true,
+      complete: (res)=>{
+        try{
+          const cols = res.meta.fields || [];
+          if(cols.length===0 || res.data.length===0){
+            alert("Couldn't find any rows/columns in this file. Make sure it's a comma-separated CSV with a header row.");
+            return;
+          }
+          setColumns(cols);
+          setRows(res.data);
+          setMessages(m=>[...m, {who:'bot', text:`Loaded "${file.name}" — ${res.data.length} rows, ${cols.length} columns. Generating your dashboard now... ✅`}]);
+        }catch(err){
+          alert("Error processing file: " + err.message);
+        }
+      },
+      error: (err)=>{
+        alert("Parse error: " + err.message);
+        setMessages(m=>[...m, {who:'bot', text:`Sorry, I couldn't parse that file: ${err.message}`}]);
+      }
+    });
+  }
+
+  function resetData(){
+    setRows(null); setColumns([]); setFileName('');
+    setMessages([{who:'bot', text:"Ready for a new dataset! Upload a CSV/Excel file and I'll build a fresh dashboard."}]);
+  }
+
+  function loadSample(){
+    const sample = generateSample();
+    Papa.parse(sample, {header:true, skipEmptyLines:true, complete:(res)=>{
+      setColumns(res.meta.fields);
+      setRows(res.data);
+      setFileName('sample_sales_data.csv');
+      setMessages(m=>[...m, {who:'bot', text:`Loaded sample sales dataset — ${res.data.length} rows. Dashboard ready! Try asking "what's trending?" or "any anomalies?"`}]);
+    }});
+  }
+
+  function send(text){
+    const q = text.trim();
+    if(!q) return;
+    setMessages(m=>[...m, {who:'user', text:q}]);
+    setInput('');
+    setTimeout(()=>{
+      const ans = data ? buildAnswer(q, data, columns, rows) : "Please upload a dataset first so I can analyze it.";
+      setMessages(m=>[...m, {who:'bot', text:ans}]);
+    }, 350);
+  }
+
+  function toggleMic(){
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!SR){ alert('Voice recognition not supported in this browser. Try Chrome.'); return; }
+    if(listening){ recognitionRef.current && recognitionRef.current.stop(); setListening(false); return; }
+    const rec = new SR();
+    rec.lang = 'en-US'; rec.interimResults=false; rec.maxAlternatives=1;
+    rec.onresult = (e)=>{
+      const transcript = e.results[0][0].transcript;
+      setInput(transcript);
+      send(transcript);
+    };
+    rec.onend = ()=> setListening(false);
+    rec.onerror = ()=> setListening(false);
+    recognitionRef.current = rec;
+    rec.start();
+    setListening(true);
+  }
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div className="brand">
+          <div className="mark">🐰</div>
+          <div>
+            <h1>Talking Rabbit</h1>
+            <div className="tag">AI Business Intelligence</div>
+          </div>
+        </div>
+        <div className="top-right">
+          {fileName && <span className="pill">{fileName}</span>}
+          <label className="pill" style={{cursor:'pointer'}}>
+            📁 {rows ? 'Upload New File' : 'Upload File'}
+            <input type="file" accept=".csv,.xlsx,.xls" style={{display:'none'}} onChange={e=> e.target.files[0] && handleFile(e.target.files[0])} />
+          </label>
+          {rows && <span className="pill" style={{cursor:'pointer'}} onClick={resetData}>✕ Clear</span>}
+          <span className="pill live">● LIVE</span>
+        </div>
+      </header>
+
+      <div className="layout">
+        <div className="main">
+          {!rows && (
+            <>
+              <label className="upload-zone">
+                <input type="file" accept=".csv,.xlsx,.xls" onChange={e=> e.target.files[0] && handleFile(e.target.files[0])} />
+                <h3>📁 Drop your CSV/Excel file here</h3>
+                <p>or click to browse — Rabbit will build a dashboard automatically</p>
+              </label>
+              <div style={{textAlign:'center'}}>
+                <button onClick={loadSample} style={{background:'var(--panel2)',border:'1px solid var(--line)',color:'var(--text)',padding:'10px 20px',borderRadius:10,cursor:'pointer',fontSize:13}}>
+                  Or try with sample data →
+                </button>
+              </div>
+              <div className="empty-state">
+                <div className="big">📊</div>
+                Your KPI dashboard, trend charts, anomaly detection and forecasts will appear here.
+              </div>
+            </>
+          )}
+
+          {data && (
+            <>
+              <div className="section-title">Key Metrics</div>
+              <div className="kpi-grid">
+                {data.kpis.map((k,i)=>(
+                  <div className="kpi" key={i}>
+                    <div className="label">{k.col}</div>
+                    <div className="value">{k.total.toLocaleString(undefined,{maximumFractionDigits:1})}</div>
+                    <div className={"delta "+(k.delta>=0?'up':'down')}>
+                      {k.delta>=0?'▲':'▼'} {Math.abs(k.delta).toFixed(1)}% · avg {k.avg.toFixed(2)}
+                    </div>
+                  </div>
+                ))}
+                {data.kpis.length===0 && <div className="kpi"><div className="label">No numeric columns detected</div></div>}
+              </div>
+
+              <div className="section-title">Trend & Forecast</div>
+              <div className="grid2">
+                <div className="card">
+                  <h4>{data.primaryMetric} — Trend</h4>
+                  <LineChartSVG
+                    points={data.trendData.map(d=>({idx:d.idx, value:d.value}))}
+                    lines={[{key:'value', color:'#5ee6c4'}]}
+                    anomalies={data.anomalies}
+                  />
+                </div>
+                <div className="card">
+                  <h4>Anomalies Detected</h4>
+                  {data.anomalies.length===0 && <p style={{color:'var(--sub)',fontSize:13}}>No significant anomalies found — data looks consistent.</p>}
+                  {data.anomalies.map((a,i)=>(
+                    <div className="anomaly-row" key={i}>
+                      <span>{a.idx}</span>
+                      <span style={{fontFamily:'var(--mono)'}}>{a.value}</span>
+                      <span className={"badge "+a.type}>{a.type} · z={a.z}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid2">
+                <div className="card">
+                  <h4>Forecast — Next Periods</h4>
+                  <LineChartSVG
+                    points={data.forecastData}
+                    lines={[{key:'actual', color:'#7aa2ff'}, {key:'forecast', color:'#ffb86b', dash:'6 4'}]}
+                  />
+                  <div style={{display:'flex',gap:16,fontSize:11,marginTop:8,color:'var(--sub)'}}>
+                    <span><span style={{display:'inline-block',width:10,height:2,background:'#7aa2ff',marginRight:6}}></span>Actual</span>
+                    <span><span style={{display:'inline-block',width:10,height:2,background:'#ffb86b',marginRight:6}}></span>Forecast</span>
+                  </div>
+                </div>
+                <div className="card">
+                  <h4>{data.catCols[0] || 'Category'} Breakdown</h4>
+                  {data.catBreakdown.length>0 ? (
+                    <PieChartSVG data={data.catBreakdown} />
+                  ) : <p style={{color:'var(--sub)',fontSize:13}}>No categorical column found for breakdown.</p>}
+                </div>
+              </div>
+
+              <div className="section-title">AI Recommendations</div>
+              <div className="card">
+                <div className="rec-list">
+                  {data.recs.map((r,i)=>(
+                    <div className="rec" key={i}><span className="icon">{r.icon}</span><span>{r.text}</span></div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="section-title">Raw Data Preview</div>
+              <div className="card">
+                <div className="table-wrap">
+                  <table className="dt">
+                    <thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
+                    <tbody>
+                      {rows.slice(0,15).map((r,i)=>(
+                        <tr key={i}>{columns.map(c=><td key={c}>{r[c]}</td>)}</tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div style={{height:20}}></div>
+            </>
+          )}
+        </div>
+
+        <div className="sidebar">
+          <div className="chat-header">
+            <h3>🐰 Ask Rabbit</h3>
+            <p>Conversational AI assistant — text or voice</p>
+          </div>
+          <div className="chat-body" ref={chatRef}>
+            {messages.map((m,i)=>(
+              <div className={"msg "+m.who} key={i}>
+                <div className="who">{m.who==='bot'?'Rabbit':'You'}</div>
+                <div style={{whiteSpace:'pre-line'}}>{m.text}</div>
+              </div>
+            ))}
+          </div>
+          {data && (
+            <div className="suggested">
+              {["What's trending?","Any anomalies?","Give me recommendations","Forecast next period","Top performers"].map(s=>(
+                <span className="chip" key={s} onClick={()=>send(s)}>{s}</span>
+              ))}
+            </div>
+          )}
+          <div className="chat-input">
+            <button className={"mic "+(listening?'on':'')} onClick={toggleMic} title="Voice input">🎙️</button>
+            <input
+              value={input}
+              onChange={e=>setInput(e.target.value)}
+              onKeyDown={e=> e.key==='Enter' && send(input)}
+              placeholder="Ask about your data..."
+            />
+            <button onClick={()=>send(input)}>Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function generateSample(){
+  let csv = "Date,Region,Product,Revenue,Units\n";
+  const regions = ['North','South','East','West'];
+  const products = ['Alpha','Beta','Gamma','Delta'];
+  let base = 1000;
+  for(let i=0;i<60;i++){
+    const d = new Date(2025,0,1); d.setDate(d.getDate()+i*3);
+    const region = regions[i%regions.length];
+    const product = products[(i+1)%products.length];
+    let rev = base + i*15 + Math.sin(i/4)*200 + Math.random()*150;
+    if(i===22) rev += 1800; // spike anomaly
+    if(i===40) rev -= 1200; // dip anomaly
+    const units = Math.round(rev/25);
+    csv += `${d.toISOString().split('T')[0]},${region},${product},${Math.round(rev)},${units}\n`;
+  }
+  return csv;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
